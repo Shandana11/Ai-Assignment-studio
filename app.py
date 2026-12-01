@@ -1,13 +1,12 @@
 import io
 import re
-import json
 import streamlit as st
 import matplotlib.pyplot as plt
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.section import WD_SECTION
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -31,7 +30,6 @@ with st.sidebar:
     font_size = st.selectbox("Body font size", [10, 11, 12, 13, 14], index=2)
     heading_color = st.color_picker("Heading colour", "#234E70")
     body_color = st.color_picker("Text colour", "#222222")
-    page_color = st.color_picker("Page background (Word)", "#FFFFFF")
     alignment_choice = st.selectbox("Paragraph alignment", ["Justified", "Left", "Right"])
     line_spacing = st.selectbox("Line spacing", ["1.0", "1.15", "1.5", "2.0"], index=2)
     page_border = st.checkbox("Add page border", value=True)
@@ -74,7 +72,6 @@ def add_rich_line(doc, text, style=None, alignment=None, font_name="Arial",
     p = doc.add_paragraph(style=style)
     if alignment is not None:
         p.alignment = alignment
-    # Basic **bold** support
     chunks = re.split(r"(\*\*.*?\*\*)", text)
     for chunk in chunks:
         if not chunk:
@@ -182,8 +179,8 @@ with st.form("assignment_form"):
     st.subheader("Assignment details")
     c1, c2 = st.columns(2)
     with c1:
-        subject = st.text_input("Subject name", placeholder="e.g. Introduction to Psychology")
-        topic = st.text_input("Assignment title / topic", placeholder="e.g. Theories of learning")
+        subject = st.text_input("Subject name", placeholder="e.g. Microeconomics")
+        topic = st.text_input("Assignment title / topic", placeholder="e.g. Price elasticity of demand")
         student = st.text_input("Student name (optional)")
         institution = st.text_input("College / university (optional)")
         academic_level = st.selectbox("Academic level", ["School", "College", "Undergraduate", "Master's", "Other"])
@@ -204,11 +201,11 @@ if submitted:
         st.error("Please enter both the subject name and assignment question.")
     else:
         try:
-            api_key = st.secrets.get("XAI_API_KEY", "")
+            api_key = st.secrets.get("GEMINI_API_KEY", "")
         except Exception:
             api_key = ""
         if not api_key:
-            st.error("Add your Grok API key as XAI_API_KEY in Streamlit Secrets before generating.")
+            st.error("Add your Gemini API key as GEMINI_API_KEY in Streamlit Secrets before generating.")
         else:
             prompt = f"""
 Create an educational assignment using the details below.
@@ -239,23 +236,29 @@ Requirements:
 - Use Markdown headings (#, ##, ###), bullets and numbered steps where useful.
 - Output only the assignment content, not commentary about these instructions.
 """
-            with st.spinner("Grok is preparing the assignment..."):
+            with st.spinner("Gemini is preparing the assignment..."):
                 try:
-                    client = OpenAI(api_key=api_key, base_url="https://api.x.ai/v1", timeout=300)
-                    response = client.responses.create(
-                        model="grok-4.6",
-                        input=[
-                            {"role": "system", "content": "You are a careful academic writing assistant. Help students understand topics and produce well-organized study drafts."},
-                            {"role": "user", "content": prompt}
-                        ],
-                        max_output_tokens=12000
+                    client = genai.Client(api_key=api_key)
+                    response = client.models.generate_content(
+                        model="gemini-3.8-flash",
+                        contents=(
+                            "You are a careful academic writing assistant. Help students understand "
+                            "topics and produce well-organized study drafts.\n\n" + prompt
+                        ),
+                        config=types.GenerateContentConfig(
+                            temperature=0.7,
+                            max_output_tokens=12000
+                        )
                     )
-                    answer = response.output_text.strip()
-                    st.session_state["assignment_answer"] = answer
-                    st.session_state["assignment_meta"] = {
-                        "subject": subject, "topic": topic, "student": student, "institution": institution,
-                        "graph_input": graph_input
-                    }
+                    answer = (response.text or "").strip()
+                    if not answer:
+                        st.error("Gemini returned an empty answer. Please try again.")
+                    else:
+                        st.session_state["assignment_answer"] = answer
+                        st.session_state["assignment_meta"] = {
+                            "subject": subject, "topic": topic, "student": student,
+                            "institution": institution, "graph_input": graph_input
+                        }
                 except Exception as e:
                     st.error(f"Generation failed: {e}")
 
@@ -295,4 +298,5 @@ if "assignment_answer" in st.session_state:
         mime="text/markdown"
     )
 
-st.caption("Tip: Keep your API key private. Never paste it into app.py or upload it to GitHub.")
+st.caption("Tip: Keep your Gemini API key private. Never paste it into app.py or upload it to GitHub.")
+    
